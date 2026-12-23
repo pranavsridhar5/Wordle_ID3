@@ -79,65 +79,53 @@ def match(word,pat,words):
 
 app = Flask(__name__)
 app.secret_key = '97531'
-pres_words = []
-for i in range(241):
-    pres_words.append(0)
+
+def rank_words(candidates):
+    """Rank all words by expected information gain (in bits) over the candidate set."""
+    pres_words = [0] * 243
+    res = []
+    n_cand = len(candidates)
+    for i in words:
+        for n in range(243):
+            pres_words[n] = 0
+        for k in candidates:
+            pres_words[out_put(i, k)] += 1
+        tot = 0.0
+        if n_cand > 0:
+            for count in pres_words:
+                if count != 0:
+                    p = count / n_cand
+                    tot -= p * log2(p)
+        res.append([i, tot])
+    res.sort(key=lambda x: x[1], reverse=True)
+    return res
 
 to_be_guessed = ''
 possible_words = words
 guesses = []
 colours = []
+
+solver_possible_words = words
+solver_guesses = []
+solver_colours = []
+
 @app.route("/",methods=['GET','POST'])
 def main():
-    global pres_words,words,possible_words,to_be_guessed,colours,guesses
+    global words,possible_words,to_be_guessed,colours,guesses
     print(to_be_guessed)
     if request.method == 'GET':
         to_be_guessed = random.choice(words)
         possible_words = words
         guesses = []
         colours = []
-        res = []
-        for i in words:
-            tot = 0
-            for n in range(241):
-                pres_words[n] = 0
-            for k in words:
-                if i!=k:
-                    pres_words[out_put(i,k)]+=1
-            for n in range(241):
-                if pres_words[n]!=0:
-                    tot+=pres_words[n]*log2(1/pres_words[n])
-            tot = tot/len(words)
-            res.append([i,tot])
-        res.sort(key=lambda x:x[1],reverse=True)
-        return render_template('id3_front.html',bestwords = res)
+        res = rank_words(words)
+        return render_template('id3_front.html',bestwords = res, mode='play')
     else:
-        res = []
         new_word = request.form['new_word']
-        '''if new_word == to_be_guessed:
-            flash('Correct!')
-            to_be_guessed = random.choice(words)
-            guesses = []
-            colours = []
-            possible_words = words
-            return redirect(url_for('main'))'''
         guesses.append(new_word)
         pat = out_put(to_be_guessed,new_word)
         possible_words = match(new_word,pat,possible_words)
-        for i in words:
-            tot = 0
-            for n in range(241):
-                pres_words[n] = 0
-            for k in possible_words:
-                if i!=k:
-                    pres_words[out_put(i,k)]+=1
-            for n in range(241):
-                if pres_words[n]!=0:
-                    tot+=pres_words[n]*log2(1/pres_words[n])
-            if len(possible_words)>0:
-                tot = tot/len(possible_words)
-            res.append([i,tot])
-        res.sort(key=lambda x:x[1],reverse=True)
+        res = rank_words(possible_words)
         colour = []
         for i in range(5):
             col = pat%3
@@ -150,7 +138,41 @@ def main():
             pat = pat//3
         colours.append(colour)
         random.shuffle(possible_words)
-        return render_template('id3_front.html',bestwords = res,posswords = possible_words,guesses = guesses,lent = len(guesses),colours = colours)
+        return render_template('id3_front.html',bestwords = res,posswords = possible_words,guesses = guesses,lent = len(guesses),colours = colours, mode='play')
+
+
+@app.route("/solver", methods=['GET', 'POST'])
+def solver():
+    global words, solver_possible_words, solver_guesses, solver_colours
+    if request.method == 'GET':
+        solver_possible_words = words
+        solver_guesses = []
+        solver_colours = []
+        res = rank_words(words)
+        return render_template('id3_front.html', bestwords=res, mode='solver')
+    else:
+        new_word = request.form['new_word']
+        raw_colors = request.form.get('tile_colors', 'silver,silver,silver,silver,silver')
+        colour = [c if c in ('silver', 'gold', 'lime') else 'silver' for c in raw_colors.split(',')[:5]]
+        while len(colour) < 5:
+            colour.append('silver')
+
+        color_to_val = {'silver': 0, 'gold': 1, 'lime': 2}
+        pat = sum(color_to_val[c] * (3 ** (4 - i)) for i, c in enumerate(colour))
+
+        solver_guesses.append(new_word)
+        solver_colours.append(colour)
+        solver_possible_words = match(new_word, pat, solver_possible_words)
+        res = rank_words(solver_possible_words)
+        return render_template(
+            'id3_front.html',
+            bestwords=res,
+            posswords=solver_possible_words,
+            guesses=solver_guesses,
+            lent=len(solver_guesses),
+            colours=solver_colours,
+            mode='solver',
+        )
 
     
 if __name__ == '__main__':
